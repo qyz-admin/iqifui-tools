@@ -6,8 +6,8 @@
 // @author       iqifui
 // @match        https://emrnweb.eastmoney.com/graymarket/home
 // @match        https://emrnweb.eastmoney.com/graymarket/ranklist
-// @updateURL    https://raw.githubusercontent.com/qyz-admin/iqifui-tools/main/scripts/eastmoney-graymarket-ranklist
-// @downloadURL  https://raw.githubusercontent.com/qyz-admin/iqifui-tools/main/scripts/eastmoney-graymarket-ranklist
+// @updateURL    https://raw.githubusercontent.com/qyz-admin/iqifui-tools/main/scripts/eastmoney-graymarket-ranklist.js
+// @downloadURL  https://raw.githubusercontent.com/qyz-admin/iqifui-tools/main/scripts/eastmoney-graymarket-ranklist.js
 // @icon         https://www.eastmoney.com/favicon.ico
 // @grant        none
 // @require      https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js

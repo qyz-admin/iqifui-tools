@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         YouTube 频道视频与封面链接提取器（独立文件夹+视频ID归档版）
 // @namespace    https://github.com/qyz-admin/iqifui-tools
-// @version      0.1.0
-// @description  提取页面中所有 ytd-rich-item-renderer 内的视频标题、视频ID、视频链接和封面图片链接，支持按文件夹（序号_视频ID_视频名称/视频名称.ext）批量下载封面图；兼容颜文字等特殊字符安全过滤，下载失败自动建纯序号文件夹并弹窗提示
+// @version      0.1.1
+// @description  提取页面中所有 ytd-rich-item-renderer 内的视频标题、视频ID、视频链接、会员专享状态和封面图片链接，支持按文件夹（序号.视频名称_video=视频ID/视频名称.ext）批量下载封面图；兼容颜文字等特殊字符安全过滤，下载失败自动建纯序号文件夹并弹窗提示
 // @author       iqifui
 // @match        https://www.youtube.com/*
 // @updateURL    https://raw.githubusercontent.com/qyz-admin/iqifui-tools/main/scripts/youtube-video-link-download.user.js
@@ -49,6 +49,23 @@
         return shortsMatch && shortsMatch[1] ? shortsMatch[1].trim() : '';
     }
 
+    // 检测视频标题下方是否包含“会员专享”徽章标记
+    function extractMemberStatus(item) {
+        const badgeTexts = item.querySelectorAll('.ytBadgeShapeText, yt-badge-view-model');
+        for (const el of badgeTexts) {
+            const text = (el.textContent || '').trim();
+            if (text.includes('会员专享')) {
+                return '会员专享';
+            }
+        }
+        // 兜底检查整个元数据区域文本
+        const metaEl = item.querySelector('.ytLockupMetadataViewModelMetadata');
+        if (metaEl && metaEl.textContent && metaEl.textContent.includes('会员专享')) {
+            return '会员专享';
+        }
+        return '';
+    }
+
     // 核心提取逻辑
     function extractYouTubeItems() {
         const items = document.querySelectorAll('ytd-rich-item-renderer.ytdRichItemRendererHost');
@@ -67,7 +84,10 @@
             const titleSpan = titleLinkEl ? titleLinkEl.querySelector('span') : null;
             const title = titleSpan ? titleSpan.textContent.trim() : (titleLinkEl ? titleLinkEl.textContent.trim() : '');
 
-            // 3. 提取图片链接（兼容懒加载与高清图）
+            // 3. 检测是否为“会员专享”
+            const memberStatus = extractMemberStatus(item);
+
+            // 4. 提取图片链接（兼容懒加载与高清图）
             const imgEl = item.querySelector('img.ytCoreImageHost') || item.querySelector('yt-thumbnail-view-model img');
             let imgUrl = '';
             if (imgEl) {
@@ -83,6 +103,7 @@
                     index: index + 1,
                     videoId: videoId,
                     title: title || `video_${index + 1}`,
+                    memberStatus: memberStatus,
                     videoUrl: videoUrl,
                     imageUrl: imgUrl
                 });
@@ -94,10 +115,10 @@
 
     // 导出为 CSV 文件
     function downloadCSV(data) {
-        const headers = ['序号,视频ID,视频标题,视频链接,图片链接'];
+        const headers = ['序号,视频ID,视频标题,视频类型/备注,视频链接,图片链接'];
         const rows = data.map(row => {
             const safeTitle = `"${(row.title || '').replace(/"/g, '""')}"`;
-            return `${row.index},${row.videoId || ''},${safeTitle},${row.videoUrl},${row.imageUrl}`;
+            return `${row.index},${row.videoId || ''},${safeTitle},${row.memberStatus || ''},${row.videoUrl},${row.imageUrl}`;
         });
         const csvContent = '\uFEFF' + headers.concat(rows).join('\n');
         const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
@@ -110,9 +131,9 @@
     }
 
     // 当图片下载失败时，在对应纯序号文件夹下生成一个占位说明文件，从而在本地创建出该序号文件夹
-    function createFallbackSeqFolder(seq, videoId, title, videoUrl, reason) {
+    function createFallbackSeqFolder(seq, videoId, title, memberStatus, videoUrl, reason) {
         return new Promise((resolve) => {
-            const noteText = `图片下载失败\n序号: ${seq}\n视频ID: ${videoId || '无'}\n视频链接名称: ${title}\n视频链接: ${videoUrl || '无'}\n失败原因: ${reason || '网络或链接失效'}\n`;
+            const noteText = `图片下载失败\n序号: ${seq}\n视频ID: ${videoId || '无'}\n视频类型: ${memberStatus || '普通视频'}\n视频链接名称: ${title}\n视频链接: ${videoUrl || '无'}\n失败原因: ${reason || '网络或链接失效'}\n`;
             const blob = new Blob([noteText], { type: 'text/plain;charset=utf-8' });
             const blobUrl = URL.createObjectURL(blob);
             GM_download({
@@ -135,7 +156,7 @@
         });
     }
 
-    // 批量下载图片到本地（为每张图片创建独立文件夹：序号_视频ID_图片名称/图片名称.ext）
+    // 批量下载图片到本地（为每张图片创建独立文件夹：序号.视频名称_video=视频ID/图片名称.ext）
     async function downloadAllImages(data, statusEl, btnEl) {
         if (data.length === 0) {
             statusEl.textContent = '未找到可下载的视频列表，请确认页面已加载内容';
@@ -166,13 +187,13 @@
             // 若无图片链接，走失败兜底
             if (!item.imageUrl) {
                 statusEl.textContent = `处理中 (${i + 1}/${data.length}): [${seq}] 无图片链接，创建序号文件夹...`;
-                await createFallbackSeqFolder(seq, item.videoId, item.title, item.videoUrl, '未提取到图片链接');
+                await createFallbackSeqFolder(seq, item.videoId, item.title, item.memberStatus, item.videoUrl, '未提取到图片链接');
                 failedItems.push({ ...item, seq });
                 await new Promise(r => setTimeout(r, 200));
                 continue;
             }
 
-            // 文件夹名格式：序号_视频ID_视频名称（如：01_Zb3szIPVB5k_新手贝贝的做饭初体验...）
+            // 保持你当前的文件夹命名格式：序号.视频名称_video=视频ID
             const folderName = safeVideoId
                 ? `${seq}.${cleanTitle}_video=${safeVideoId}`
                 : `${seq}.${cleanTitle}`;
@@ -209,7 +230,7 @@
                 successCount++;
             } else {
                 statusEl.textContent = `下载失败 (${i + 1}/${data.length})，创建序号文件夹 [${seq}]...`;
-                await createFallbackSeqFolder(seq, item.videoId, item.title, item.videoUrl, result.reason);
+                await createFallbackSeqFolder(seq, item.videoId, item.title, item.memberStatus, item.videoUrl, result.reason);
                 failedItems.push({ ...item, seq });
             }
 
@@ -224,7 +245,7 @@
         if (failedItems.length > 0) {
             statusEl.textContent = `完成！成功 ${successCount} 个，失败 ${failedItems.length} 个（已建序号文件夹）`;
             const failSummary = failedItems
-                .map(f => `【序号 ${f.seq}】${f.title}（ID：${f.videoId || '无'} | 链接：${f.videoUrl || '无'}）`)
+                .map(f => `【序号 ${f.seq}】${f.title}${f.memberStatus ? ` [${f.memberStatus}]` : ''}（ID：${f.videoId || '无'} | 链接：${f.videoUrl || '无'}）`)
                 .join('\n');
             alert(`以下 ${failedItems.length} 个视频的封面下载失败（已使用纯序号创建对应文件夹）：\n\n${failSummary}`);
         } else {
